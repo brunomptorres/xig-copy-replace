@@ -1,5 +1,5 @@
 const preferredDomains = {
-  instagram: "instafix.zzinstagram.com",
+  instagram: "n.zzinstagram.com",
   twitter: "fxtwitter.com",
 };
 function modifyClipboard(event) {
