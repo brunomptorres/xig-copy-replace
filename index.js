@@ -3,8 +3,92 @@ const preferredDomains = {
   twitter: "fxtwitter.com",
 };
 
+// Instagram's "Copy link" now gives an /share/... URL that the embed fixer
+// can't resolve, so we swap it for the post's real permalink. On a post or
+// reel page that's the current URL; in the feed we remember which post the
+// user last interacted with (e.g. clicked its share or "..." button).
+const instagramPostPath = /\/(p|tv|reels?)\/(?!audio\/)([\w-]+)/;
+const instagramShareUrl =
+  /(?:https?:\/\/)?(?:www\.)?instagram\.com\/share\/[^\s?#]*(?:[?#]\S*)?/g;
+const lastInstagramPostTTL = 5 * 60 * 1000;
+let lastInstagramPost = null;
+
+function instagramPermalink(path) {
+  const match = path?.match(instagramPostPath);
+  if (!match) {
+    return null;
+  }
+  const type = match[1].startsWith("reel") ? "reel" : "p";
+  return `https://www.instagram.com/${type}/${match[2]}`;
+}
+
+// Walk up from the clicked element to the nearest container that links to
+// exactly one post: that's the post the click belongs to.
+function findInstagramPost(element) {
+  for (
+    let node = element;
+    node && node !== document.body;
+    node = node.parentElement
+  ) {
+    const links = node.querySelectorAll?.(
+      'a[href*="/p/"], a[href*="/reel/"], a[href*="/reels/"], a[href*="/tv/"]',
+    );
+    if (!links?.length) {
+      continue;
+    }
+    const permalinks = new Set(
+      Array.from(links, (link) =>
+        instagramPermalink(link.getAttribute("href")),
+      ),
+    );
+    permalinks.delete(null);
+    if (permalinks.size === 1) {
+      return [...permalinks][0];
+    }
+    if (permalinks.size > 1) {
+      return null;
+    }
+  }
+  return null;
+}
+
+if (location.hostname.endsWith("instagram.com")) {
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      const permalink = findInstagramPost(event.target);
+      if (permalink) {
+        lastInstagramPost = {
+          permalink,
+          element: event.target,
+          time: Date.now(),
+        };
+      }
+    },
+    true,
+  );
+}
+
+function resolveInstagramShareUrl() {
+  if (
+    lastInstagramPost &&
+    lastInstagramPost.element.isConnected &&
+    Date.now() - lastInstagramPost.time < lastInstagramPostTTL
+  ) {
+    return lastInstagramPost.permalink;
+  }
+  return instagramPermalink(location.pathname);
+}
+
 function replaceDomains(text) {
   let modifiedText;
+
+  if (text.includes("instagram.com/share/")) {
+    const permalink = resolveInstagramShareUrl();
+    if (permalink) {
+      text = text.replace(instagramShareUrl, permalink);
+    }
+  }
 
   if (text.includes("instagram.com")) {
     modifiedText = text
